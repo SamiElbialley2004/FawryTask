@@ -1,0 +1,62 @@
+pipeline {
+    agent any
+
+    environment {
+        // ID of the Secret Text credential storing the token in Jenkins
+        FIREBASE_TOKEN = credentials('FIREBASE_DEPLOY_TOKEN')
+        RECIPIENT_EMAIL = 'your.group.email@example.com'
+        PROJECT_NAME = 'Cloud'
+    }
+
+    stages {
+        stage('Checkout Code') {
+            steps {
+                echo "Starting CI/CD for ${PROJECT_NAME} project..."
+            }
+        }
+
+        stage('Build and Run Java Tests') {
+            steps {
+                echo 'Running Maven build and unit tests...'
+                // If tests fail, the pipeline stops here
+                sh 'mvn clean install'
+            }
+        }
+
+        stage('Publish Test Results') {
+            steps {
+                // Collects XML reports for dashboard visualization
+                junit 'target/surefire-reports/*.xml'
+            }
+        }
+
+        stage('Deploy to Firebase Hosting') {
+            steps {
+                echo 'Deploying static web content...'
+                sh "firebase deploy --token ${FIREBASE_TOKEN} --only hosting"
+            }
+        }
+    }
+
+    // --- Post-Build Actions: Send Email Notification ---
+    post {
+        always {
+            script {
+                def buildStatus = currentBuild.currentResult
+                def subjectText = "[${PROJECT_NAME} CI/CD] Build #${env.BUILD_NUMBER}: ${buildStatus}"
+                def bodyText = """
+                The automated build for project ${PROJECT_NAME} has completed.
+                Status: ${buildStatus}
+                Build URL: ${env.BUILD_URL}
+                Deployment Status: ${buildStatus == 'SUCCESS' ? 'DEPLOYED to Firebase Hosting.' : 'Deployment Skipped due to build failure.'}
+                """
+                // Sends the real email using globally configured SMTP settings
+                mail (
+                    to: env.RECIPIENT_EMAIL,
+                    subject: subjectText,
+                    body: bodyText
+                )
+            }
+        }
+    }
+}
